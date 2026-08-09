@@ -1,0 +1,88 @@
+# Trading rules — pure data. The rule engine reads this; nothing here
+# is executed as code. Add/edit strategies without touching Python.
+
+risk_reward:
+  ratio: 2.0          # target distance = ratio * stop-loss distance
+  max_sl_pct: 1.0      # hard cap: stop-loss can't be more than 1% from entry
+
+session:
+  timezone: "Asia/Kolkata"
+  no_new_entries_after: "14:45"   # avoid fresh intraday entries too close to close
+  square_off_by: "15:15"
+
+strategies:
+  - name: rsi_vwap_reclaim_long
+    side: long
+    description: >
+      Oversold bounce with volume confirmation — RSI recovering from
+      oversold while price reclaims VWAP on above-average volume.
+    conditions:
+      - indicator: rsi
+        op: crossed_above
+        value: 30
+      - indicator: close
+        op: crossed_above
+        value: vwap
+      - indicator: volume
+        op: greater_than
+        value: "avg_volume_20 * 1.5"
+    stop_loss:
+      type: swing_low
+      lookback_candles: 5
+
+  - name: ema_pullback_continuation_long
+    side: long
+    description: >
+      Trend continuation — price above rising EMA(20), pulls back to
+      touch it, and closes back above with volume pickup.
+    conditions:
+      - indicator: ema_20
+        op: rising
+        lookback_candles: 10
+      - indicator: low
+        op: touched
+        value: ema_20
+      - indicator: close
+        op: greater_than
+        value: ema_20
+      - indicator: volume
+        op: greater_than
+        value: avg_volume_20
+    stop_loss:
+      type: below_ema
+      indicator: ema_20
+      buffer_pct: 0.15
+
+  - name: rsi_vwap_reject_short
+    side: short
+    description: >
+      Overbought rejection — RSI turning down from overbought while
+      price fails to hold above VWAP, confirmed by volume.
+    conditions:
+      - indicator: rsi
+        op: crossed_below
+        value: 70
+      - indicator: close
+        op: crossed_below
+        value: vwap
+      - indicator: volume
+        op: greater_than
+        value: "avg_volume_20 * 1.5"
+    stop_loss:
+      type: swing_high
+      lookback_candles: 5
+
+candle_confirmation:
+  required: true
+  # a signal only fires once the confirming candle CLOSES, not intrabar
+  wait_for_close: true
+
+watchlist:
+  - RELIANCE.NS
+  - SAKSOFT.NS
+  - OLAELEC.NS
+  - IRMENERGY.NS
+  - HFCL.NS
+  - SUZLON.NS
+  - PIRPHARMA.NS
+  - RAMCOSYS.NS
