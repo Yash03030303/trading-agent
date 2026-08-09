@@ -5,7 +5,10 @@ signals in plain language, it never invents a signal or changes an
 entry/SL/target number — those always come from engine/rule_engine.py.
 
 Explanation source priority (first available wins):
-  1. NVIDIA NIM API (nvidia/nvidia-nemotron-nano-9b-v2) — set NVIDIA_API_KEY
+  1. NVIDIA NIM API (default: nvidia/nvidia-nemotron-nano-9b-v2) — set
+     NVIDIA_API_KEY. Optionally set NVIDIA_MODEL to use a different
+     model from NVIDIA's catalog (e.g. meta/llama-3.1-8b-instruct) —
+     no code changes needed, just edit .env.
   2. Local Ollama — set OLLAMA_MODEL
   3. Template fallback — always works, zero external dependencies
 
@@ -56,19 +59,21 @@ def _explain_with_nvidia(signal: Signal, api_key: str,
     from openai import OpenAI
 
     client = OpenAI(base_url="https://integrate.api.nvidia.com/v1", api_key=api_key)
-    completion = client.chat.completions.create(
+    kwargs = dict(
         model=model,
         messages=[{"role": "user", "content": _build_prompt(signal)}],
         temperature=0.6,
         top_p=0.95,
         max_tokens=500,
         stream=False,
-        # The documented, reliable way to disable Nemotron's reasoning
-        # phase — the /no_think text trick was inconsistently honored,
-        # which is why responses were sometimes cut off mid-sentence or
-        # came back fully empty.
-        extra_body={"chat_template_kwargs": {"enable_thinking": False}},
     )
+    if "nemotron" in model.lower():
+        # Reasoning-capable models (Nemotron) need this to skip the
+        # "thinking" phase — plain instruct models (Llama, Mistral, Phi)
+        # don't have this mode and don't need the flag.
+        kwargs["extra_body"] = {"chat_template_kwargs": {"enable_thinking": False}}
+
+    completion = client.chat.completions.create(**kwargs)
     message = completion.choices[0].message
     text = (message.content or "").strip()
     if not text:
@@ -78,6 +83,7 @@ def _explain_with_nvidia(signal: Signal, api_key: str,
     if not text:
         raise RuntimeError("NVIDIA API returned an empty response")
     return text
+
 
 def _explain_with_ollama(signal: Signal, model: str) -> str:
     import requests
@@ -107,8 +113,9 @@ def explain_with_llm(signal: Signal, ollama_model: str = None, nvidia_api_key: s
 
     nvidia_api_key = nvidia_api_key or os.environ.get("NVIDIA_API_KEY", "")
     if nvidia_api_key:
+        nvidia_model = os.environ.get("NVIDIA_MODEL", "nvidia/nvidia-nemotron-nano-9b-v2")
         try:
-            return _explain_with_nvidia(signal, nvidia_api_key), "nvidia"
+            return _explain_with_nvidia(signal, nvidia_api_key, model=nvidia_model), "nvidia"
         except Exception as e:
             if debug:
                 print(f"[DEBUG_LLM] NVIDIA call failed: {type(e).__name__}: {e}")
